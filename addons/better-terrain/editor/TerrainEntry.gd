@@ -85,9 +85,9 @@ func update():
 			type_icon_slot.texture = load("res://addons/better-terrain/icons/MatchVertices.svg")
 		BetterTerrain.TerrainType.CATEGORY:
 			type_icon_slot.texture = load("res://addons/better-terrain/icons/NonModifying.svg")
-		BetterTerrain.TerrainType.DECORATION:
+		BetterTerrain.TerrainType.DECORATION, BetterTerrain.TerrainType.MATCH_TILES_DECORATION:
 			type_icon_slot.texture = load("res://addons/better-terrain/icons/Decoration.svg")
-	
+
 	var has_icon = false
 	if terrain.has("icon"):
 		if terrain.icon.has("path") and not terrain.icon.path.is_empty():

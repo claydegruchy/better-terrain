@@ -334,7 +334,7 @@ func _on_grid_mode_pressed() -> void:
 func _on_quick_mode_pressed() -> void:
 	edit_tool_buttons.visible = !quick_mode_button.button_pressed
 	for c in terrain_list.get_children():
-		c.visible = !quick_mode_button.button_pressed or c.terrain.type in [BetterTerrain.TerrainType.MATCH_TILES, BetterTerrain.TerrainType.MATCH_VERTICES]
+		c.visible = !quick_mode_button.button_pressed or c.terrain.type in [BetterTerrain.TerrainType.MATCH_TILES, BetterTerrain.TerrainType.MATCH_VERTICES, BetterTerrain.TerrainType.MATCH_TILES_DECORATION]
 
 
 func update_tile_view_paint() -> void:

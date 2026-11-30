@@ -59,9 +59,9 @@ static func get_terrain_peering_cells(ts: TileSet, type: int) -> Array[int]:
 	
 	if type == BetterTerrain.TerrainType.CATEGORY:
 		return _terrain_peering_non_modifying
-	if type == BetterTerrain.TerrainType.DECORATION:
+	if type == BetterTerrain.TerrainType.DECORATION or type == BetterTerrain.TerrainType.MATCH_TILES_DECORATION:
 		type = BetterTerrain.TerrainType.MATCH_TILES
-	
+
 	match [ts.tile_shape, type]:
 		[TileSet.TILE_SHAPE_SQUARE, BetterTerrain.TerrainType.MATCH_TILES]:
 			return _terrain_peering_square_tiles
@@ -448,9 +448,9 @@ static func _peering_non_modifying() -> PackedVector2Array:
 static func peering_polygon(ts: TileSet, type: int, peering: int) -> PackedVector2Array:
 	if type == BetterTerrain.TerrainType.CATEGORY:
 		return _peering_non_modifying()
-	if type == BetterTerrain.TerrainType.DECORATION:
+	if type == BetterTerrain.TerrainType.DECORATION or type == BetterTerrain.TerrainType.MATCH_TILES_DECORATION:
 		type = BetterTerrain.TerrainType.MATCH_TILES
-	
+
 	match [ts.tile_shape, type]:
 		[TileSet.TILE_SHAPE_SQUARE, BetterTerrain.TerrainType.MATCH_TILES]:
 			return _peering_polygon_square_tiles(peering)

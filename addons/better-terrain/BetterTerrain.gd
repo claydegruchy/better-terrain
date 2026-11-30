@@ -39,6 +39,7 @@ enum TerrainType {
 	MATCH_VERTICES, ## Select tiles by analysing vertices, similar to wang-style tiles.
 	CATEGORY, ## Declares a matching type for more sophisticated rules.
 	DECORATION, ## Fills empty tiles by matching adjacent tiles
+	MATCH_TILES_DECORATION, ## Matches adjacent tiles like [code]MATCH_TILES[/code], but is invisible to every non-decoration terrain, so it reacts to its surroundings without causing reactions in them.
 	MAX,
 }
 
@@ -298,18 +299,40 @@ func _weighted_selection_seeded(choices: Array, coord: Vector2i, apply_empty_pro
 	return _weighted_selection(choices, apply_empty_probability)
 
 
-func _update_tile_tiles(tm: TileMapLayer, coord: Vector2i, types: Dictionary, cache: Array, apply_empty_probability: bool):
+## Returns true if [code]type[/code] is one of the decoration terrain types.
+func is_decoration_type(type: int) -> bool:
+	return type == TerrainType.DECORATION or type == TerrainType.MATCH_TILES_DECORATION
+
+
+# Returns a set (Dictionary of terrain index -> true) of the terrains that
+# are MATCH_TILES_DECORATION. Non-decoration cells see these as empty.
+func _hidden_terrains(ts_meta: Dictionary) -> Dictionary:
+	var result := {}
+	for t in ts_meta.terrains.size():
+		if ts_meta.terrains[t][2] == TerrainType.MATCH_TILES_DECORATION:
+			result[t] = true
+	return result
+
+
+func _update_tile_tiles(tm: TileMapLayer, coord: Vector2i, types: Dictionary, cache: Array, apply_empty_probability: bool, hidden: Dictionary):
 	var type = types[coord]
-	
+
+	# Decoration terrains see every neighbor. Everything else sees decoration
+	# terrains as empty cells.
+	var sees_decorations: bool = hidden.has(type)
+
 	const reward := 3
 	var penalty := -2000 if apply_empty_probability else -10
-	
+
 	var best_score := -1000 # Impossibly bad score
 	var best := []
 	for t in cache[type]:
 		var score := 0
 		for peering in t[3]:
-			score += reward if t[3][peering].has(types[tm.get_neighbor_cell(coord, peering)]) else penalty
+			var neighbor_type: int = types[tm.get_neighbor_cell(coord, peering)]
+			if !sees_decorations and hidden.has(neighbor_type):
+				neighbor_type = TileCategory.EMPTY
+			score += reward if t[3][peering].has(neighbor_type) else penalty
 		
 		if score > best_score:
 			best_score = score
@@ -320,9 +343,12 @@ func _update_tile_tiles(tm: TileMapLayer, coord: Vector2i, types: Dictionary, ca
 	return _weighted_selection_seeded(best, coord, apply_empty_probability)
 
 
-func _probe(tm: TileMapLayer, coord: Vector2i, peering: int, type: int, types: Dictionary) -> int:
+func _probe(tm: TileMapLayer, coord: Vector2i, peering: int, type: int, types: Dictionary, hidden: Dictionary) -> int:
 	var targets = data.associated_vertex_cells(tm, coord, peering)
-	targets = targets.map(func(c): return types[c])
+	targets = targets.map(func(c: Vector2i) -> int:
+		var cell_type: int = types[c]
+		return TileCategory.EMPTY if hidden.has(cell_type) else cell_type
+	)
 	
 	var first = targets[0]
 	if targets.all(func(t): return t == first):
@@ -333,7 +359,7 @@ func _probe(tm: TileMapLayer, coord: Vector2i, peering: int, type: int, types: D
 	return targets.reduce(func(a, t): return min(a, t))
 
 
-func _update_tile_vertices(tm: TileMapLayer, coord: Vector2i, types: Dictionary, cache: Array):
+func _update_tile_vertices(tm: TileMapLayer, coord: Vector2i, types: Dictionary, cache: Array, hidden: Dictionary):
 	var type = types[coord]
 	
 	const reward := 3
@@ -344,7 +370,7 @@ func _update_tile_vertices(tm: TileMapLayer, coord: Vector2i, types: Dictionary,
 	for t in cache[type]:
 		var score := 0
 		for peering in t[3]:
-			score += reward if _probe(tm, coord, peering, type, types) in t[3][peering] else penalty
+			score += reward if _probe(tm, coord, peering, type, types, hidden) in t[3][peering] else penalty
 		
 		if score > best_score:
 			best_score = score
@@ -355,32 +381,32 @@ func _update_tile_vertices(tm: TileMapLayer, coord: Vector2i, types: Dictionary,
 	return _weighted_selection_seeded(best, coord, false)
 
 
-func _update_tile_immediate(tm: TileMapLayer, coord: Vector2i, ts_meta: Dictionary, types: Dictionary, cache: Array) -> void:
+func _update_tile_immediate(tm: TileMapLayer, coord: Vector2i, ts_meta: Dictionary, types: Dictionary, cache: Array, hidden: Dictionary) -> void:
 	var type = types[coord]
 	if type < TileCategory.EMPTY or type >= ts_meta.terrains.size():
 		return
-	
+
 	var placement
 	var terrain = _get_cache_terrain(ts_meta, type)
-	if terrain[2] in [TerrainType.MATCH_TILES, TerrainType.DECORATION]:
-		placement = _update_tile_tiles(tm, coord, types, cache, terrain[2] == TerrainType.DECORATION)
+	if terrain[2] in [TerrainType.MATCH_TILES, TerrainType.DECORATION, TerrainType.MATCH_TILES_DECORATION]:
+		placement = _update_tile_tiles(tm, coord, types, cache, terrain[2] == TerrainType.DECORATION, hidden)
 	elif terrain[2] == TerrainType.MATCH_VERTICES:
-		placement = _update_tile_vertices(tm, coord, types, cache)
+		placement = _update_tile_vertices(tm, coord, types, cache, hidden)
 	else:
 		return
-	
+
 	if placement:
 		tm.set_cell(coord, placement[0], placement[1], placement[2])
 
 
-func _update_tile_deferred(tm: TileMapLayer, coord: Vector2i, ts_meta: Dictionary, types: Dictionary, cache: Array):
+func _update_tile_deferred(tm: TileMapLayer, coord: Vector2i, ts_meta: Dictionary, types: Dictionary, cache: Array, hidden: Dictionary):
 	var type = types[coord]
 	if type >= TileCategory.EMPTY and type < ts_meta.terrains.size():
 		var terrain = _get_cache_terrain(ts_meta, type)
-		if terrain[2] in [TerrainType.MATCH_TILES, TerrainType.DECORATION]:
-			return _update_tile_tiles(tm, coord, types, cache, terrain[2] == TerrainType.DECORATION)
+		if terrain[2] in [TerrainType.MATCH_TILES, TerrainType.DECORATION, TerrainType.MATCH_TILES_DECORATION]:
+			return _update_tile_tiles(tm, coord, types, cache, terrain[2] == TerrainType.DECORATION, hidden)
 		elif terrain[2] == TerrainType.MATCH_VERTICES:
-			return _update_tile_vertices(tm, coord, types, cache)
+			return _update_tile_vertices(tm, coord, types, cache, hidden)
 	return null
 
 
@@ -1027,8 +1053,9 @@ func update_terrain_cells(tm: TileMapLayer, cells: Array, and_surrounding_cells 
 	
 	var ts_meta := _get_terrain_meta(tm.tile_set)
 	var cache := _get_cache(tm.tile_set)
+	var hidden := _hidden_terrains(ts_meta)
 	for c in cells:
-		_update_tile_immediate(tm, c, ts_meta, types, cache)
+		_update_tile_immediate(tm, c, ts_meta, types, cache, hidden)
 
 
 ## Runs the tile solving algorithm on the [TileMapLayer] for the given [Vector2i]
@@ -1078,12 +1105,13 @@ func update_terrain_area(tm: TileMapLayer, area: Rect2i, and_surrounding_cells :
 	
 	var ts_meta := _get_terrain_meta(tm.tile_set)
 	var cache := _get_cache(tm.tile_set)
+	var hidden := _hidden_terrains(ts_meta)
 	for y in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
 			var coord := Vector2i(x, y)
-			_update_tile_immediate(tm, coord, ts_meta, types, cache)
+			_update_tile_immediate(tm, coord, ts_meta, types, cache, hidden)
 	for c in additional_cells:
-		_update_tile_immediate(tm, c, ts_meta, types, cache)
+		_update_tile_immediate(tm, c, ts_meta, types, cache, hidden)
 
 
 ## For a [TileMapLayer], create a changeset that will
@@ -1110,8 +1138,9 @@ func create_terrain_changeset(tm: TileMapLayer, paint: Dictionary) -> Dictionary
 	placements.resize(cells.size())
 	
 	var ts_meta := _get_terrain_meta(tm.tile_set)
+	var hidden := _hidden_terrains(ts_meta)
 	var work := func(n: int):
-		placements[n] = _update_tile_deferred(tm, cells[n], ts_meta, types, _cache)
+		placements[n] = _update_tile_deferred(tm, cells[n], ts_meta, types, _cache, hidden)
 	
 	return {
 		"valid": true,

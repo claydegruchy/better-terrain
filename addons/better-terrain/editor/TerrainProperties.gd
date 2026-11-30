@@ -19,13 +19,28 @@ var terrain_icon : String:
 	set(value): %IconEdit.text = value
 	get: return %IconEdit.text
 
+var decoration_icon := load("res://addons/better-terrain/icons/Decoration.svg")
+
+# Option indexes are not terrain types for the decoration entry, so
+# the type is always read and written through the option item id.
 var terrain_type : int:
 	set(value):
-		%TypeOption.selected = value
-		_on_type_option_item_selected(value)
-	get: return %TypeOption.selected
+		_ensure_decoration_item()
+		var index: int = %TypeOption.get_item_index(value)
+		%TypeOption.select(index)
+		_on_type_option_item_selected(index)
+	get:
+		return %TypeOption.get_item_id(%TypeOption.selected)
 
 var terrain_categories : Array: set = set_categories, get = get_categories
+
+
+func _ensure_decoration_item() -> void:
+	var type_id: int = BetterTerrain.TerrainType.MATCH_TILES_DECORATION
+	for i: int in %TypeOption.item_count:
+		if %TypeOption.get_item_id(i) == type_id:
+			return
+	%TypeOption.add_icon_item(decoration_icon, "Decoration", type_id)
 
 
 # category is name, color, id
