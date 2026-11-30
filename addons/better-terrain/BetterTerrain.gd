@@ -334,14 +334,24 @@ func _update_tile_tiles(tm: TileMapLayer, coord: Vector2i, types: Dictionary, ca
 	# terrains as empty cells.
 	var sees_decorations: bool = hidden.has(type)
 
+
+	# Decoration terrains see every neighbor. Everything else sees decoration
+	# terrains as empty cells.
+	var sees_decorations: bool = hidden.has(type)
+
 	const reward := 3
 	var penalty := -2000 if apply_empty_probability else -10
+
 
 	var best_score := -1000 # Impossibly bad score
 	var best := []
 	for t in _forced_candidates(tm, coord, cache[type]):
 		var score := 0
 		for peering in t[3]:
+			var neighbor_type: int = types[tm.get_neighbor_cell(coord, peering)]
+			if !sees_decorations and hidden.has(neighbor_type):
+				neighbor_type = TileCategory.EMPTY
+			score += reward if t[3][peering].has(neighbor_type) else penalty
 			var neighbor_type: int = types[tm.get_neighbor_cell(coord, peering)]
 			if !sees_decorations and hidden.has(neighbor_type):
 				neighbor_type = TileCategory.EMPTY
@@ -356,6 +366,7 @@ func _update_tile_tiles(tm: TileMapLayer, coord: Vector2i, types: Dictionary, ca
 	return _weighted_selection_seeded(best, coord, apply_empty_probability)
 
 
+func _probe(tm: TileMapLayer, coord: Vector2i, peering: int, type: int, types: Dictionary, hidden: Dictionary) -> int:
 func _probe(tm: TileMapLayer, coord: Vector2i, peering: int, type: int, types: Dictionary, hidden: Dictionary) -> int:
 	var targets = data.associated_vertex_cells(tm, coord, peering)
 	targets = targets.map(func(c: Vector2i) -> int:

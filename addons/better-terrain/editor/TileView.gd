@@ -385,7 +385,7 @@ func _draw_tile_data(texture: Texture2D, rect: Rect2, src_rect: Rect2, td: TileD
 	var transform := Transform2D(0.0, rect.size, 0.0, rect.position)
 	var center_polygon = transform * BetterTerrain.data.peering_polygon(tileset, terrain.type, -1)
 	draw_colored_polygon(center_polygon, Color(terrain.color, 0.6))
-	if terrain.type == BetterTerrain.TerrainType.DECORATION:
+	if BetterTerrain.is_decoration_type(terrain.type):
 		center_polygon.append(center_polygon[0])
 		draw_polyline(center_polygon, Color.BLACK)
 	
@@ -400,7 +400,7 @@ func _draw_tile_data(texture: Texture2D, rect: Rect2, src_rect: Rect2, td: TileD
 		if paint in BetterTerrain.tile_peering_types(td, p):
 			var side_polygon = transform * BetterTerrain.data.peering_polygon(tileset, terrain.type, p)
 			draw_colored_polygon(side_polygon, Color(paint_terrain.color, 0.6))
-			if paint_terrain.type == BetterTerrain.TerrainType.DECORATION:
+			if BetterTerrain.is_decoration_type(paint_terrain.type):
 				side_polygon.append(side_polygon[0])
 				draw_polyline(side_polygon, Color.BLACK)
 
