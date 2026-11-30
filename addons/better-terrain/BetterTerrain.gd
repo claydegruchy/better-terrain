@@ -25,6 +25,10 @@ const TERRAIN_META = &"_better_terrain"
 const TERRAIN_SYSTEM_VERSION = "0.2"
 
 var _tile_cache = {}
+var _locked_cells: Dictionary = {} # TileMapLayer instance id -> { Vector2i: Dictionary (peering after transform) }
+
+const TRANSFORM_MASK: int = TileSetAtlasSource.TRANSFORM_FLIP_H | TileSetAtlasSource.TRANSFORM_FLIP_V | TileSetAtlasSource.TRANSFORM_TRANSPOSE
+
 var rng = RandomNumberGenerator.new()
 var use_seed := true
 
@@ -324,14 +328,16 @@ func _update_tile_tiles(tm: TileMapLayer, coord: Vector2i, types: Dictionary, ca
 	const reward := 3
 	var penalty := -2000 if apply_empty_probability else -10
 
+	var locked: Dictionary = _locked_cells.get(tm.get_instance_id(), {})
 	var best_score := -1000 # Impossibly bad score
 	var best := []
 	for t in cache[type]:
 		var score := 0
 		for peering in t[3]:
-			var neighbor_type: int = types[tm.get_neighbor_cell(coord, peering)]
-			if !sees_decorations and hidden.has(neighbor_type):
-				neighbor_type = TileCategory.EMPTY
+			var neighbor: Vector2i = tm.get_neighbor_cell(coord, peering)
+			var neighbor_type: int = types[neighbor]
+			if locked.has(neighbor):
+				neighbor_type = _locked_type_towards(locked[neighbor], peering, type, neighbor_type)
 			score += reward if t[3][peering].has(neighbor_type) else penalty
 		
 		if score > best_score:
@@ -341,6 +347,23 @@ func _update_tile_tiles(tm: TileMapLayer, coord: Vector2i, types: Dictionary, ca
 			best.append(t)
 	
 	return _weighted_selection_seeded(best, coord, apply_empty_probability)
+
+func _is_locked(tm: TileMapLayer, coord: Vector2i) -> bool:
+	var locked: Variant = _locked_cells.get(tm.get_instance_id())
+	return locked != null and (locked as Dictionary).has(coord)
+
+
+# How a locked neighbor appears from the cell being solved, looking in direction 'peering'.
+func _locked_type_towards(locked_peering: Dictionary, peering: int, own_type: int, neighbor_type: int) -> int:
+	var facing: int = (peering + 8) % 16
+	if !locked_peering.has(facing):
+		return TileCategory.EMPTY
+
+	var accepts: Array = locked_peering[facing]
+	if accepts.has(own_type):
+		return neighbor_type
+
+	return TileCategory.EMPTY
 
 
 func _probe(tm: TileMapLayer, coord: Vector2i, peering: int, type: int, types: Dictionary, hidden: Dictionary) -> int:
@@ -382,6 +405,8 @@ func _update_tile_vertices(tm: TileMapLayer, coord: Vector2i, types: Dictionary,
 
 
 func _update_tile_immediate(tm: TileMapLayer, coord: Vector2i, ts_meta: Dictionary, types: Dictionary, cache: Array, hidden: Dictionary) -> void:
+	if _is_locked(tm, coord):
+		return
 	var type = types[coord]
 	if type < TileCategory.EMPTY or type >= ts_meta.terrains.size():
 		return
@@ -400,6 +425,8 @@ func _update_tile_immediate(tm: TileMapLayer, coord: Vector2i, ts_meta: Dictiona
 
 
 func _update_tile_deferred(tm: TileMapLayer, coord: Vector2i, ts_meta: Dictionary, types: Dictionary, cache: Array, hidden: Dictionary):
+	if _is_locked(tm, coord):
+		return null
 	var type = types[coord]
 	if type >= TileCategory.EMPTY and type < ts_meta.terrains.size():
 		var terrain = _get_cache_terrain(ts_meta, type)
@@ -885,7 +912,7 @@ func tile_peering_for_type(td: TileData, type: int) -> Array:
 func set_cell(tm: TileMapLayer, coord: Vector2i, type: int) -> bool:
 	if !tm or !tm.tile_set or type < TileCategory.EMPTY:
 		return false
-	
+	unlock_cell(tm, coord)
 	if type == TileCategory.EMPTY:
 		tm.erase_cell(coord)
 		return true
@@ -917,7 +944,8 @@ func set_cell(tm: TileMapLayer, coord: Vector2i, type: int) -> bool:
 func set_cells(tm: TileMapLayer, coords: Array, type: int) -> bool:
 	if !tm or !tm.tile_set or type < TileCategory.EMPTY:
 		return false
-	
+	for c in coords:
+		unlock_cell(tm, c)
 	if type == TileCategory.EMPTY:
 		for c in coords:
 			tm.erase_cell(c)
@@ -1032,6 +1060,53 @@ func get_cell(tm: TileMapLayer, coord: Vector2i) -> int:
 	
 	return _get_tile_meta(t).type
 
+## Sets the transform of the tile currently at [code]coord[/code] to [code]transform[/code]
+## (a combination of [constant TileSetAtlasSource.TRANSFORM_FLIP_H],
+## [constant TileSetAtlasSource.TRANSFORM_FLIP_V] and [constant TileSetAtlasSource.TRANSFORM_TRANSPOSE],
+## relative to the tile as drawn in the atlas), then locks the cell. Locked cells are never re-solved,
+## and neighboring cells are solved against the locked tile's rotated peering bits.
+## The tile does not need a symmetry type for this. Returns [code]false[/code] if the cell
+## does not hold a terrain tile. [method set_cell] and [method set_cells] unlock the cell.
+func rotate_cell(tm: TileMapLayer, coord: Vector2i, transform: int) -> bool:
+	if !tm or !tm.tile_set:
+		return false
+	var type: int = get_cell(tm, coord)
+	var cache: Array = _get_cache(tm.tile_set)
+	if type < 0 or type >= cache.size():
+		return false
+	
+	var source_id: int = tm.get_cell_source_id(coord)
+	var atlas: Vector2i = tm.get_cell_atlas_coords(coord)
+	var base_alt: int = tm.get_cell_alternative_tile(coord) & ~TRANSFORM_MASK
+	var base_peering: Variant = null
+	for t in cache[type]:
+		if t[0] == source_id and t[1] == atlas and t[2] == base_alt:
+			base_peering = t[3]
+			break
+	if base_peering == null:
+		return false
+	
+	var flags: int = transform & TRANSFORM_MASK
+	tm.set_cell(coord, source_id, atlas, base_alt | flags)
+	
+	var id: int = tm.get_instance_id()
+	if !_locked_cells.has(id):
+		_locked_cells[id] = {}
+	(_locked_cells[id] as Dictionary)[coord] = data.peering_bits_after_symmetry(base_peering, flags)
+	
+	return true
+
+
+## Unlocks a cell locked by [method rotate_cell], so the solver may change it again.
+func unlock_cell(tm: TileMapLayer, coord: Vector2i) -> void:
+	var id: int = tm.get_instance_id()
+	if _locked_cells.has(id):
+		(_locked_cells[id] as Dictionary).erase(coord)
+
+
+## Unlocks all cells of [code]tm[/code] locked by [method rotate_cell].
+func unlock_all_cells(tm: TileMapLayer) -> void:
+	_locked_cells.erase(tm.get_instance_id())
 
 ## Runs the tile solving algorithm on the [TileMapLayer] for the given
 ## [Vector2i] coordinates in the [code]cells[/code] parameter. By default,
