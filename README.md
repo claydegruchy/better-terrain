@@ -55,6 +55,12 @@ To set or get terrain in cells, these functions are available. Terrain types are
 * `func set_cells(tm: TileMapLayer, coords: Array, type: int) -> bool`
 * `func get_cell(tm: TileMapLayer, coord: Vector2i) -> int`
 
+You can also force a given rotation or transformation of select cells, enabling single cells to be rotated.
+
+* `func set_cell_transform(tm: TileMapLayer, coord: Vector2i, transform: int) -> void:`
+* `func clear_cell_transform(tm: TileMapLayer, coord: Vector2i) -> void:`
+* `func clear_all_cell_transforms(tm: TileMapLayer) -> void:`
+
 Once cell(s) are set, they must be updated. Use one of these functions to run the updates. They also update the neighboring cells, though that can be switched off if desired.
 
 * `func update_terrain_cells(tm: TileMapLayer, cells: Array, and_surrounding_cells := true) -> void`
